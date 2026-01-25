@@ -466,6 +466,114 @@ describe('SMTP-Connection Tests', () => {
         });
     });
 
+    describe('DNS retry tests', () => {
+        let server;
+
+        before((t, done) => {
+            server = new SMTPServer({
+                disabledCommands: ['STARTTLS', 'AUTH'],
+                onData: (stream, session, callback) => {
+                    stream.on('data', () => {});
+                    stream.on('end', callback);
+                },
+                logger: false
+            });
+
+            server.listen(PORT_NUMBER + 20, done);
+        });
+
+        after((t, done) => {
+            server.close(done);
+        });
+
+        it('should try multiple addresses and connect to the working one', (t, done) => {
+            // Mock the shared.resolveHostname to return multiple addresses
+            // where only the last one (the real server) is reachable
+            const shared = require('../../lib/shared');
+            const originalResolveHostname = shared.resolveHostname;
+
+            shared.resolveHostname = (opts, callback) => {
+                // Return multiple addresses - only 127.0.0.1 is valid
+                // 192.0.2.1 and 192.0.2.2 are in the TEST-NET-1 range and won't be reachable
+                callback(null, {
+                    servername: opts.host,
+                    host: '192.0.2.1', // First address (unreachable - TEST-NET-1)
+                    _addresses: ['192.0.2.1', '192.0.2.2', '127.0.0.1'], // Third address is reachable
+                    cached: false
+                });
+            };
+
+            let client = new SMTPConnection({
+                port: PORT_NUMBER + 20,
+                host: 'test.example.com',
+                ignoreTLS: true,
+                connectionTimeout: 1000, // Short timeout for unreachable addresses
+                logger: false
+            });
+
+            client.connect(() => {
+                // Restore original function
+                shared.resolveHostname = originalResolveHostname;
+
+                assert.strictEqual(client.secure, false);
+                // Connection should have succeeded by trying 127.0.0.1
+                assert.ok(client._socket);
+                client.close();
+            });
+
+            client.on('error', err => {
+                // Restore original function
+                shared.resolveHostname = originalResolveHostname;
+                assert.ok(!err, 'Should not error - should have connected to working address');
+            });
+
+            client.on('end', done);
+        });
+
+        it('should fail when all addresses are unreachable', (t, done) => {
+            const shared = require('../../lib/shared');
+            const originalResolveHostname = shared.resolveHostname;
+
+            shared.resolveHostname = (opts, callback) => {
+                // Return only unreachable addresses (TEST-NET-1 range)
+                callback(null, {
+                    servername: opts.host,
+                    host: '192.0.2.1',
+                    _addresses: ['192.0.2.1', '192.0.2.2'],
+                    cached: false
+                });
+            };
+
+            let client = new SMTPConnection({
+                port: PORT_NUMBER + 20,
+                host: 'test.example.com',
+                ignoreTLS: true,
+                connectionTimeout: 500, // Short timeout
+                logger: false
+            });
+
+            let errorReceived = false;
+
+            client.connect(() => {
+                // Restore original function
+                shared.resolveHostname = originalResolveHostname;
+                assert.ok(false, 'Should not have connected');
+            });
+
+            client.on('error', err => {
+                // Restore original function
+                shared.resolveHostname = originalResolveHostname;
+                errorReceived = true;
+                assert.ok(err, 'Should receive an error');
+            });
+
+            client.on('end', () => {
+                assert.ok(errorReceived, 'Should have received an error before end');
+                done();
+            });
+        });
+    });
+
     describe('Login tests', () => {
         let server,
             lmtpServer,

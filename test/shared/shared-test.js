@@ -412,18 +412,19 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
         it('should resolve a single IPv4 entry', (t, done) => {
             shared.resolveHostname({ host: 'ipv4.single.dev.ethereal.email' }, (err, result) => {
                 assert.ok(!err);
-                assert.deepStrictEqual(result, {
-                    servername: 'ipv4.single.dev.ethereal.email',
-                    host: '95.216.108.161',
-                    cached: false
-                });
+                assert.strictEqual(result.servername, 'ipv4.single.dev.ethereal.email');
+                assert.strictEqual(result.host, '95.216.108.161');
+                assert.strictEqual(result.cached, false);
+                // Check that _addresses array is returned
+                assert.ok(Array.isArray(result._addresses));
+                assert.strictEqual(result._addresses.length, 1);
+                assert.strictEqual(result._addresses[0], '95.216.108.161');
                 shared.resolveHostname({ host: 'ipv4.single.dev.ethereal.email' }, (err, result) => {
                     assert.ok(!err);
-                    assert.deepStrictEqual(result, {
-                        servername: 'ipv4.single.dev.ethereal.email',
-                        host: '95.216.108.161',
-                        cached: true
-                    });
+                    assert.strictEqual(result.servername, 'ipv4.single.dev.ethereal.email');
+                    assert.strictEqual(result.host, '95.216.108.161');
+                    assert.strictEqual(result.cached, true);
+                    assert.ok(Array.isArray(result._addresses));
                     done();
                 });
             });
@@ -456,6 +457,19 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
             };
 
             resolveNext();
+        });
+
+        it('should return all addresses in _addresses array for multi-IP hosts', (t, done) => {
+            shared.resolveHostname({ host: 'ipv4.multi.dev.ethereal.email' }, (err, result) => {
+                assert.ok(!err);
+                assert.strictEqual(result.servername, 'ipv4.multi.dev.ethereal.email');
+                // _addresses should contain all resolved addresses
+                assert.ok(Array.isArray(result._addresses));
+                assert.ok(result._addresses.length >= 1, 'Should have at least one address');
+                // The primary host should be one of the addresses
+                assert.ok(result._addresses.includes(result.host), 'Primary host should be in _addresses');
+                done();
+            });
         });
 
         it('should resolve a single IPv6 entry', (t, done) => {
@@ -505,11 +519,13 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
         it('should return provided IP', (t, done) => {
             shared.resolveHostname({ host: '1.2.3.4', servername: 'example.com' }, (err, result) => {
                 assert.ok(!err);
-                assert.deepStrictEqual(result, {
-                    servername: 'example.com',
-                    host: '1.2.3.4',
-                    cached: false
-                });
+                assert.strictEqual(result.servername, 'example.com');
+                assert.strictEqual(result.host, '1.2.3.4');
+                assert.strictEqual(result.cached, false);
+                // _addresses should contain the provided IP
+                assert.ok(Array.isArray(result._addresses));
+                assert.strictEqual(result._addresses.length, 1);
+                assert.strictEqual(result._addresses[0], '1.2.3.4');
                 done();
             });
         });
